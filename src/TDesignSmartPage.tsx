@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, Search, Sparkles, UploadCloud, X } from 'lucide-react';
+import { Check, Copy, Download, Search, Sparkles, UploadCloud, X } from 'lucide-react';
 import { tdesignActionIcons } from './tdesign-action-icons';
 import { tdesignAlertIcons } from './tdesign-alert-icons';
 import { tdesignArrowIcons } from './tdesign-arrow-icons';
@@ -25,7 +25,8 @@ import {
   validateTDesignGeneratedIcon
 } from './tdesign-generation';
 import { adjustPathCornerRadius, transformMasterGoPath } from './fs-node-icon';
-import { saveIconfontSvg, serializeIconfontSvg } from './iconfont-export';
+import { saveDownloadBlob, saveIconfontSvg, serializeIconfontSvg } from './iconfont-export';
+import { createIconfontArchive } from './iconfont-archive';
 import './tdesign-smart.css';
 
 const importedCategories = {
@@ -117,6 +118,10 @@ const findVisualLibraryMatches = async (imageUrl: string, icons: readonly TDesig
 };
 const generatedCategory = '我的生成' as const;
 type ActiveCategory = ImportedCategory | typeof generatedCategory;
+type SelectedIcon = { key: string; category: ActiveCategory; icon: TDesignIcon };
+const iconSelectionKey = (category: ActiveCategory, icon: TDesignIcon) => `${category}:${icon.name}`;
+const safeIconFileName = (icon: TDesignIcon) =>
+  `${icon.name.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'icon'}-iconfont.svg`;
 
 type GeneratedTDesignIcon = TDesignIcon & {
   sourceModel?: string;
@@ -718,6 +723,27 @@ export default function TDesignSmartPage() {
   const [colorType, setColorType] = useState<'single' | 'double'>('single');
   const [primaryColor, setPrimaryColor] = useState('currentColor');
   const [secondaryColor, setSecondaryColor] = useState('#0262f8');
+  const [openDownloadMenu, setOpenDownloadMenu] = useState<string | null>(null);
+  const [isBatchMode, setIsBatchMode] = useState(false);
+  const [selectedIcons, setSelectedIcons] = useState<SelectedIcon[]>([]);
+  const [isBatchExporting, setIsBatchExporting] = useState(false);
+  const [batchProgress, setBatchProgress] = useState(0);
+
+  useEffect(() => {
+    if (!openDownloadMenu) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target as Element).closest('.td-smart-download-control')) setOpenDownloadMenu(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenDownloadMenu(null);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openDownloadMenu]);
 
   useEffect(() => {
     if (!toast) return;
@@ -784,20 +810,21 @@ export default function TDesignSmartPage() {
     [generatedIcons.length]
   );
   const totalIconCount = importedIconCount + generatedIcons.length;
+  const isGlobalSearch = search.trim().length > 0;
 
   const filteredIcons = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const activeIcons = activeCategory === generatedCategory
-      ? generatedIcons
-      : importedCategories[activeCategory];
-    return query
-      ? activeIcons.filter((icon) =>
-          icon.name.includes(query)
+    const categoriesToShow = query ? visibleCategories : [activeCategory];
+    return categoriesToShow.flatMap((category) => {
+      const icons = category === generatedCategory ? generatedIcons : importedCategories[category];
+      return icons
+        .filter((icon) => !query
+          || icon.name.toLowerCase().includes(query)
           || icon.label.toLowerCase().includes(query)
-          || icon.keywords.some((keyword) => keyword.toLowerCase().includes(query))
-        )
-      : activeIcons;
-  }, [activeCategory, generatedIcons, search]);
+          || icon.keywords.some((keyword) => keyword.toLowerCase().includes(query)))
+        .map((icon) => ({ category, icon }));
+    });
+  }, [activeCategory, generatedIcons, search, visibleCategories]);
 
   const processReferenceImage = (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -1077,36 +1104,74 @@ export default function TDesignSmartPage() {
     setToast(`已复制“${icon.label}”SVG`);
   };
 
+  const buildIconfontSvg = async (icon: TDesignIcon) => {
+    const activeSecondaryColor = colorType === 'double' ? secondaryColor : primaryColor;
+    const configuredSvg = serializeConfiguredIcon(
+      icon, iconSize, strokeWidth, cornerRadius, primaryColor, activeSecondaryColor
+    );
+    const svgDocument = new DOMParser().parseFromString(configuredSvg, 'image/svg+xml');
+    if (svgDocument.querySelector('parsererror')) throw new Error('SVG 结构无法解析');
+    const svgElement = svgDocument.documentElement as unknown as SVGSVGElement;
+    const iconfontSvg = await serializeIconfontSvg(svgElement, iconSize);
+    const exportDocument = new DOMParser().parseFromString(iconfontSvg, 'image/svg+xml');
+    const exportPath = exportDocument.querySelector('path');
+    if (
+      exportDocument.querySelector('parsererror')
+      || !exportPath
+      || exportPath.getAttribute('fill-rule') !== 'nonzero'
+      || exportDocument.querySelector('[stroke]')
+    ) throw new Error('导出结果未通过 Iconfont 非零填充校验');
+    return iconfontSvg;
+  };
+
   const exportIcon = async (icon: TDesignIcon) => {
     try {
-      const activeSecondaryColor = colorType === 'double' ? secondaryColor : primaryColor;
-      const configuredSvg = serializeConfiguredIcon(
-        icon,
-        iconSize,
-        strokeWidth,
-        cornerRadius,
-        primaryColor,
-        activeSecondaryColor
-      );
-      const svgDocument = new DOMParser().parseFromString(configuredSvg, 'image/svg+xml');
-      if (svgDocument.querySelector('parsererror')) throw new Error('SVG 结构无法解析');
-      const svgElement = svgDocument.documentElement as unknown as SVGSVGElement;
-      const iconfontSvg = await serializeIconfontSvg(svgElement, iconSize);
-      const exportDocument = new DOMParser().parseFromString(iconfontSvg, 'image/svg+xml');
-      const exportPath = exportDocument.querySelector('path');
-      if (
-        exportDocument.querySelector('parsererror')
-        || !exportPath
-        || exportPath.getAttribute('fill-rule') !== 'nonzero'
-        || exportDocument.querySelector('[stroke]')
-      ) {
-        throw new Error('导出结果未通过 Iconfont 非零填充校验');
-      }
-      const safeName = icon.name.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'icon';
-      saveIconfontSvg(iconfontSvg, `${safeName}-iconfont.svg`);
+      saveIconfontSvg(await buildIconfontSvg(icon), safeIconFileName(icon));
       setToast(`已导出“${icon.label}”Iconfont SVG`);
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'SVG 导出失败');
+    }
+  };
+
+  const toggleBatchIcon = (category: ActiveCategory, icon: TDesignIcon) => {
+    const key = iconSelectionKey(category, icon);
+    setSelectedIcons((current) => current.some((item) => item.key === key)
+      ? current.filter((item) => item.key !== key)
+      : [...current, { key, category, icon }]);
+  };
+
+  const startBatchMode = (category: ActiveCategory, icon: TDesignIcon) => {
+    const key = iconSelectionKey(category, icon);
+    setSelectedIcons((current) => current.some((item) => item.key === key)
+      ? current : [...current, { key, category, icon }]);
+    setIsBatchMode(true);
+    setOpenDownloadMenu(null);
+  };
+
+  const exportSelectedIcons = async () => {
+    if (!selectedIcons.length || isBatchExporting) return;
+    setIsBatchExporting(true);
+    setBatchProgress(0);
+    try {
+      const files: Record<string, string> = {};
+      for (let index = 0; index < selectedIcons.length; index += 1) {
+        const { category, icon } = selectedIcons[index];
+        try {
+          files[`${category}/${safeIconFileName(icon)}`] = await buildIconfontSvg(icon);
+        } catch (error) {
+          throw new Error(`“${icon.label}”导出失败：${error instanceof Error ? error.message : 'SVG 无效'}`);
+        }
+        setBatchProgress(index + 1);
+        if (index % 10 === 9) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      }
+      const zip = await createIconfontArchive(files);
+      saveDownloadBlob(new Blob([Uint8Array.from(zip)], { type: 'application/zip' }), 'tdesign-iconfont-icons.zip');
+      setToast(`已生成 ${selectedIcons.length} 个图标的 ZIP，浏览器将开始下载`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : '批量下载失败');
+    } finally {
+      setIsBatchExporting(false);
+      setBatchProgress(0);
     }
   };
 
@@ -1126,7 +1191,7 @@ export default function TDesignSmartPage() {
   } as React.CSSProperties;
 
   return (
-    <div className="td-smart-app">
+    <div className={`td-smart-app ${isBatchMode ? 'is-batch-mode' : ''}`}>
       <section className="td-smart-resource-header" aria-label="图标资源页标题">
         <div className="td-smart-container td-smart-resource-header-inner">
           <div className="td-smart-title-group">
@@ -1305,7 +1370,11 @@ export default function TDesignSmartPage() {
                 key={category}
                 className={category === activeCategory ? 'is-active' : ''}
                 aria-current={category === activeCategory ? 'page' : undefined}
-                onClick={() => setActiveCategory(category)}
+                onClick={() => {
+                  setActiveCategory(category);
+                  setSearch('');
+                  setOpenDownloadMenu(null);
+                }}
               >
                 {category}
               </button>
@@ -1315,12 +1384,13 @@ export default function TDesignSmartPage() {
 
         <main className="td-smart-content" style={iconStyle}>
           <div className="td-smart-content-heading">
-            <h2>{activeCategory} ({filteredIcons.length})</h2>
-            {activeCategory === generatedCategory && generatedIcons.length > 0 && (
+            <h2>{isGlobalSearch ? '全部分类搜索结果' : activeCategory} ({filteredIcons.length})</h2>
+            {!isGlobalSearch && activeCategory === generatedCategory && generatedIcons.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
                   setGeneratedIcons([]);
+                  setSelectedIcons((current) => current.filter((item) => item.category !== generatedCategory));
                   setActiveCategory('用户');
                   setToast('已清空生成记录');
                 }}
@@ -1328,18 +1398,32 @@ export default function TDesignSmartPage() {
             )}
           </div>
           {filteredIcons.length ? (
-            <div className="td-smart-grid" aria-label={`${activeCategory}描边图标`}>
-              {filteredIcons.map((icon) => (
+            <div className="td-smart-grid" aria-label={isGlobalSearch ? '全部分类搜索结果' : `${activeCategory}描边图标`}>
+              {filteredIcons.map(({ category, icon }) => {
+                const selectionKey = iconSelectionKey(category, icon);
+                const isSelected = selectedIcons.some((item) => item.key === selectionKey);
+                return (
                 <article
-                  className="td-smart-icon-card"
-                  key={icon.name}
+                  className={`td-smart-icon-card ${isGlobalSearch ? 'is-search-result' : ''} ${isSelected && isBatchMode ? 'is-batch-selected' : ''} ${openDownloadMenu === selectionKey ? 'has-open-menu' : ''}`}
+                  key={selectionKey}
                 >
+                  {isBatchMode && (
+                    <input
+                      type="checkbox"
+                      className="td-smart-icon-checkbox"
+                      checked={isSelected}
+                      aria-label={`选择“${category} / ${icon.label}”`}
+                      onChange={() => toggleBatchIcon(category, icon)}
+                      disabled={isBatchExporting}
+                    />
+                  )}
                   <button
                     type="button"
                     className="td-smart-icon-preview"
-                    onClick={() => void copyIcon(icon)}
-                    aria-label={`复制“${icon.label}”SVG`}
-                    title={activeCategory === generatedCategory && 'sourceModel' in icon && typeof icon.sourceModel === 'string'
+                    onClick={() => isBatchMode ? toggleBatchIcon(category, icon) : void copyIcon(icon)}
+                    aria-label={isBatchMode ? `${isSelected ? '取消选择' : '选择'}“${category} / ${icon.label}”` : `复制“${category} / ${icon.label}”SVG`}
+                    disabled={isBatchExporting && isBatchMode}
+                    title={category === generatedCategory && 'sourceModel' in icon && typeof icon.sourceModel === 'string'
                       ? `生成来源：${icon.sourceModel}`
                       : undefined}
                   >
@@ -1350,8 +1434,9 @@ export default function TDesignSmartPage() {
                       cornerRadius={cornerRadius}
                     />
                     <span>{icon.label}</span>
+                    {isGlobalSearch && <span className="td-smart-icon-category">{category}</span>}
                   </button>
-                  <div className="td-smart-icon-actions" role="group" aria-label={`${icon.label}操作`}>
+                  {!isBatchMode && <div className="td-smart-icon-actions" role="group" aria-label={`${icon.label}操作`}>
                     <button
                       type="button"
                       title="复制 SVG"
@@ -1360,17 +1445,34 @@ export default function TDesignSmartPage() {
                     >
                       <Copy size={13} aria-hidden="true" />
                     </button>
-                    <button
-                      type="button"
-                      title="导出 Iconfont SVG（非零填充）"
-                      aria-label={`导出“${icon.label}”Iconfont SVG`}
-                      onClick={() => void exportIcon(icon)}
-                    >
-                      <Download size={13} aria-hidden="true" />
-                    </button>
-                  </div>
+                    <div className="td-smart-download-control">
+                      <button
+                        type="button"
+                        title="下载选项"
+                        aria-label={`打开“${icon.label}”下载选项`}
+                        aria-expanded={openDownloadMenu === selectionKey}
+                        aria-controls={`download-menu-${category}-${icon.name}`}
+                        onClick={() => setOpenDownloadMenu((current) => current === selectionKey ? null : selectionKey)}
+                      >
+                        <Download size={13} aria-hidden="true" />
+                      </button>
+                      {openDownloadMenu === selectionKey && (
+                        <div className="td-smart-download-menu" id={`download-menu-${category}-${icon.name}`}>
+                          <button type="button" onClick={() => startBatchMode(category, icon)}>
+                            <Check size={13} aria-hidden="true" />批量下载
+                          </button>
+                          <button type="button" onClick={() => {
+                            setOpenDownloadMenu(null);
+                            void exportIcon(icon);
+                          }}>
+                            <Download size={13} aria-hidden="true" />下载
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>}
                 </article>
-              ))}
+              );})}
             </div>
           ) : (
             <p className="td-smart-empty">没有找到匹配的图标</p>
@@ -1471,6 +1573,44 @@ export default function TDesignSmartPage() {
           <button type="button" className="td-smart-reset" onClick={resetControls}>重置</button>
         </aside>
       </div>
+
+      {isBatchMode && (
+        <section className="td-smart-batch-bar" aria-label="批量下载已选图标">
+          <div className="td-smart-batch-summary">
+            <strong>批量下载</strong>
+            <span>已选 {selectedIcons.length} 个</span>
+          </div>
+          <div className="td-smart-batch-items">
+            {selectedIcons.length ? selectedIcons.map(({ key, category, icon }) => (
+              <span className="td-smart-batch-chip" key={key}>
+                {category} · {icon.label}
+                <button
+                  type="button"
+                  aria-label={`移除“${category} / ${icon.label}”`}
+                  onClick={() => setSelectedIcons((current) => current.filter((item) => item.key !== key))}
+                  disabled={isBatchExporting}
+                ><X size={12} aria-hidden="true" /></button>
+              </span>
+            )) : <span className="td-smart-batch-empty">点击图标勾选，可跨分类选择</span>}
+          </div>
+          <div className="td-smart-batch-actions">
+            <button type="button" onClick={() => setSelectedIcons([])} disabled={!selectedIcons.length || isBatchExporting}>清空选择</button>
+            <button type="button" onClick={() => {
+              setIsBatchMode(false);
+              setSelectedIcons([]);
+            }} disabled={isBatchExporting}>退出批量</button>
+            <button
+              type="button"
+              className="td-smart-batch-download"
+              onClick={() => void exportSelectedIcons()}
+              disabled={!selectedIcons.length || isBatchExporting}
+            >
+              <Download size={15} aria-hidden="true" />
+              {isBatchExporting ? `正在打包 ${batchProgress}/${selectedIcons.length}` : `下载 ${selectedIcons.length} 个图标`}
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className={`td-smart-toast ${toast ? 'is-visible' : ''}`} role="status" aria-live="polite">{toast}</div>
     </div>

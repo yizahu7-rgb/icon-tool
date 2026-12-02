@@ -7,12 +7,16 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test:reference-generation": "node tests/reference-generation-regression.mjs",
+    "test:iconfont-export": "node tests/iconfont-export-regression.mjs",
+    "test:iconfont-archive": "node tests/iconfont-archive-regression.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "fflate": "0.8.2",
     "lucide-react": "1.14.0",
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "unstroke": "1.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.0",
