@@ -286,7 +286,7 @@ const getChatCompletionText = (data: OpenAIResponse) => {
 
 const shouldTryFallback = (error: OpenAIError) => {
   return (
-    [404, 408, 409, 429, 500, 502, 503, 504].includes(error.status) ||
+    [403, 404, 408, 409, 429, 500, 502, 503, 504].includes(error.status) ||
     /quota|rate|exceeded|overloaded|unavailable|timed out|timeout|model.*not found/i.test(error.detail)
   );
 };
@@ -462,9 +462,21 @@ export default async function handler(req: any, res: any) {
 
   const status = lastError?.status || 502;
 
+  if (status === 401 || status === 403) {
+    console.warn('[Icon generation model access denied]', {
+      status,
+      model: lastError?.model,
+      mode: apiMode,
+      detail: lastError?.detail.split(apiKey).join('[redacted]').slice(0, 500)
+    });
+  }
+
   return res.status(status).json({
     error: `OpenAI API error ${status}`,
-    detail: lastError?.detail || 'OpenAI request failed',
+    detail: status === 401 || status === 403
+      ? `模型服务拒绝了本次请求（${status}）`
+      : lastError?.detail || 'OpenAI request failed',
+    upstreamStatus: status,
     model: lastError?.model,
     attemptedModels,
     reference: iconfontReference

@@ -123,6 +123,26 @@ const iconSelectionKey = (category: ActiveCategory, icon: TDesignIcon) => `${cat
 const safeIconFileName = (icon: TDesignIcon) =>
   `${icon.name.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'icon'}-iconfont.svg`;
 
+const generationRequestError = async (response: Response, useLocalModel: boolean) => {
+  if (useLocalModel && response.status >= 500) return new Error('本地模型尚未启动或仍在加载');
+  const payload = await response.json().catch(() => null);
+  if (response.status === 401 || response.status === 403) {
+    const fromModelService = payload?.upstreamStatus === response.status
+      || /^OpenAI API error\b/.test(String(payload?.error || ''));
+    return new Error(fromModelService
+      ? `模型服务拒绝了本次请求（${response.status}）。请重试；若持续出现，请检查模型账号权限和服务商拦截记录。`
+      : `生成接口拒绝访问（${response.status}）。请检查站点访问权限后重试。`);
+  }
+  const referenceHint = payload?.reference?.provider === 'Iconfont'
+    && typeof payload.reference.id === 'number'
+    && typeof payload.reference.name === 'string'
+    ? `Iconfont 已命中「${payload.reference.name}」#${payload.reference.id}，但模型生成失败；`
+    : '';
+  const rawError = String(payload?.detail || payload?.error || `生成接口错误 ${response.status}`);
+  const readableError = rawError.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return new Error(`${referenceHint}${readableError}`);
+};
+
 type GeneratedTDesignIcon = TDesignIcon & {
   sourceModel?: string;
   normalizedSizeVersion?: 1;
@@ -984,16 +1004,7 @@ export default function TDesignSmartPage() {
           })
         });
         if (!response.ok) {
-          if (useLocalModel && response.status >= 500) throw new Error('本地模型尚未启动或仍在加载');
-          const errorPayload = await response.json().catch(() => null);
-          const referenceHint = errorPayload?.reference?.provider === 'Iconfont'
-            && typeof errorPayload.reference.id === 'number'
-            && typeof errorPayload.reference.name === 'string'
-            ? `Iconfont 已命中「${errorPayload.reference.name}」#${errorPayload.reference.id}，但模型生成失败；`
-            : '';
-          const rawError = String(errorPayload?.detail || errorPayload?.error || `生成接口错误 ${response.status}`);
-          const readableError = rawError.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-          throw new Error(`${referenceHint}${readableError}`);
+          throw await generationRequestError(response, useLocalModel);
         }
         const payload = await response.json();
         generatedText = useLocalModel
@@ -1058,6 +1069,8 @@ export default function TDesignSmartPage() {
           const retryPayload = await retryResponse.json();
           const retryText = useLocalModel ? retryPayload?.choices?.[0]?.message?.content : retryPayload?.text;
           if (typeof retryText === 'string') validation = validateTDesignGeneratedIcon(retryText, generationContext);
+        } else {
+          throw await generationRequestError(retryResponse, useLocalModel);
         }
       }
       if (!validation.ok) {
