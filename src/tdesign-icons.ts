@@ -4,6 +4,7 @@ export interface TDesignIcon {
   keywords: readonly string[];
   viewBox: string;
   body: string;
+  kind?: 'filled';
 }
 
 export const serializeTDesignIcon = (icon: TDesignIcon, size = 32) =>

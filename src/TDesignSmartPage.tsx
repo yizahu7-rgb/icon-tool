@@ -1,22 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Search, Sparkles, UploadCloud, X } from 'lucide-react';
 import { tdesignActionIcons } from './tdesign-action-icons';
+import { tdesignActionFilledIcons } from './tdesign-action-filled-icons';
 import { tdesignAlertIcons } from './tdesign-alert-icons';
+import { tdesignAlertFilledIcons } from './tdesign-alert-filled-icons';
 import { tdesignArrowIcons } from './tdesign-arrow-icons';
+import { tdesignArrowFilledIcons } from './tdesign-arrow-filled-icons';
 import { tdesignChartIcons } from './tdesign-chart-icons';
+import { tdesignChartFilledIcons } from './tdesign-chart-filled-icons';
 import { tdesignCommunicationIcons } from './tdesign-communication-icons';
+import { tdesignCommunicationFilledIcons } from './tdesign-communication-filled-icons';
 import { tdesignComponentIcons } from './tdesign-component-icons';
+import { tdesignComponentFilledIcons } from './tdesign-component-filled-icons';
 import { tdesignDesignIcons } from './tdesign-design-icons';
+import { tdesignDesignFilledIcons } from './tdesign-design-filled-icons';
 import { tdesignDevelopmentIcons } from './tdesign-development-icons';
+import { tdesignDevelopmentFilledIcons } from './tdesign-development-filled-icons';
 import { tdesignDeviceIcons } from './tdesign-device-icons';
+import { tdesignDeviceFilledIcons } from './tdesign-device-filled-icons';
 import { tdesignDocumentIcons } from './tdesign-document-icons';
+import { tdesignDocumentFilledIcons } from './tdesign-document-filled-icons';
 import { tdesignFileIcons } from './tdesign-file-icons';
+import { tdesignFileFilledIcons } from './tdesign-file-filled-icons';
 import { tdesignImageIcons } from './tdesign-image-icons';
 import { tdesignMapIcons } from './tdesign-map-icons';
 import { tdesignMediaIcons } from './tdesign-media-icons';
 import { tdesignSystemIcons } from './tdesign-system-icons';
 import { tdesignUserIcons } from './tdesign-user-icons';
 import { tdesignSmartIcons } from './tdesign-smart-icons';
+import { tdesignSmartFilledIcons } from './tdesign-smart-filled-icons';
 import { serializeTDesignIcon, type TDesignIcon } from './tdesign-icons';
 import {
   buildTDesignGenerationPrompt,
@@ -51,7 +63,23 @@ const importedCategories = {
 
 type ImportedCategory = keyof typeof importedCategories;
 const categories = Object.keys(importedCategories) as ImportedCategory[];
+const filledCategories: Partial<Record<ImportedCategory, readonly TDesignIcon[]>> = {
+  '智能': tdesignSmartFilledIcons,
+  '行动': tdesignActionFilledIcons,
+  '警报': tdesignAlertFilledIcons,
+  '箭头': tdesignArrowFilledIcons,
+  '图表': tdesignChartFilledIcons,
+  '沟通': tdesignCommunicationFilledIcons,
+  '组件': tdesignComponentFilledIcons,
+  '设计': tdesignDesignFilledIcons,
+  '开发': tdesignDevelopmentFilledIcons,
+  '设备': tdesignDeviceFilledIcons,
+  '文档': tdesignDocumentFilledIcons,
+  '文件': tdesignFileFilledIcons
+};
 const importedIconCount = Object.values(importedCategories)
+  .reduce((total, icons) => total + icons.length, 0);
+const filledIconCount = Object.values(filledCategories)
   .reduce((total, icons) => total + icons.length, 0);
 const generationReferenceIcons: readonly TDesignIcon[] = Object.values(importedCategories).flat();
 const libraryMaskCache = new WeakMap<TDesignIcon, Uint8Array>();
@@ -122,6 +150,17 @@ type SelectedIcon = { key: string; category: ActiveCategory; icon: TDesignIcon }
 const iconSelectionKey = (category: ActiveCategory, icon: TDesignIcon) => `${category}:${icon.name}`;
 const safeIconFileName = (icon: TDesignIcon) =>
   `${icon.name.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'icon'}-iconfont.svg`;
+
+const fetchGeneration = async (url: string, options: RequestInit) => {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    if (!(error instanceof TypeError) || options.signal?.aborted) throw error;
+    throw new Error(import.meta.env.DEV
+      ? '无法连接本地图标服务。请稍等几秒再试，若仍失败，请检查开发服务是否正在运行。'
+      : '无法连接图标生成服务，请检查网络连接后重试。');
+  }
+};
 
 const generationRequestError = async (response: Response, useLocalModel: boolean) => {
   if (useLocalModel && response.status >= 500) return new Error('本地模型尚未启动或仍在加载');
@@ -580,6 +619,42 @@ const applyOuterCornerRadiusToBody = (body: string, cornerRadius: number) => {
   return svg.innerHTML;
 };
 
+const roundFilledExterior = (
+  pathData: string, radius: number, maxRadius = radius,
+  selectedSubpaths = '0', progressive = false, sliderProgress = 1,
+  cornerPoints?: string, subpathMaxima?: string
+) => {
+  const subpaths = pathData.trim().split(/(?=[Mm])/).filter(Boolean);
+  if (!subpaths.length) return pathData;
+  const maxima = subpathMaxima?.split(',').map(Number);
+  selectedSubpaths.split(',').map(Number).forEach((index) => {
+    if (Number.isInteger(index) && index >= 0 && index < subpaths.length) {
+      const limit = maxima?.[index] || maxRadius;
+      const appliedRadius = Math.min(radius, progressive ? limit * sliderProgress : limit);
+      subpaths[index] = adjustPathCornerRadius(subpaths[index], appliedRadius, cornerPoints);
+    }
+  });
+  return subpaths.join(' ');
+};
+
+const applyFilledCornerRadiusToBody = (body: string, cornerRadius: number, sliderProgress: number) => {
+  if (cornerRadius <= 0) return body;
+  const document = new DOMParser().parseFromString(
+    `<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`, 'image/svg+xml'
+  );
+  document.querySelectorAll('path[data-corner-adjustable="outer"]').forEach((path) => {
+    const pathData = path.getAttribute('d');
+    const maxRadius = Number(path.getAttribute('data-corner-max')) || cornerRadius;
+    if (pathData) path.setAttribute('d', roundFilledExterior(
+      pathData, cornerRadius, maxRadius, path.getAttribute('data-corner-subpaths') ?? '0',
+      path.getAttribute('data-corner-progressive') === 'true', sliderProgress,
+      path.getAttribute('data-corner-points') ?? undefined,
+      path.getAttribute('data-corner-subpath-maxima') ?? undefined
+    ));
+  });
+  return document.documentElement.innerHTML;
+};
+
 const parseViewBox = (viewBox: string) => {
   const values = viewBox.trim().split(/[\s,]+/).map(Number);
   if (
@@ -627,12 +702,15 @@ function SmartIconGraphic({
   const appliedCornerRadius = fixedCornerIconNames.has(icon.name) ? 0 : cornerRadius;
   const sourceCornerRadius = appliedCornerRadius / scale;
   const body = useMemo(
-    () => applyOuterCornerRadiusToBody(icon.body, sourceCornerRadius),
-    [icon.body, sourceCornerRadius]
+    () => icon.kind === 'filled'
+      ? applyFilledCornerRadiusToBody(icon.body, sourceCornerRadius, appliedCornerRadius / 6)
+      : applyOuterCornerRadiusToBody(icon.body, sourceCornerRadius),
+    [icon.body, icon.kind, sourceCornerRadius]
   );
   const iconStyle = {
     '--td-smart-stroke-width': strokeWidth / scale,
-    '--td-icon-fill': 'transparent'
+    '--td-icon-fill': 'transparent',
+    color: 'var(--td-smart-primary-color)'
   } as React.CSSProperties;
 
   return (
@@ -662,14 +740,27 @@ const serializeConfiguredIcon = (
   const outerCornerPaths = getOuterCornerPaths(svg);
   const appliedCornerRadius = fixedCornerIconNames.has(icon.name) ? 0 : cornerRadius;
 
-  setOutlineFillLayersTransparent(svg);
+  if (icon.kind !== 'filled') setOutlineFillLayersTransparent(svg);
 
   svg.querySelectorAll('path[d]').forEach((element) => {
     const sourcePath = element.getAttribute('d') ?? '';
     const sourceCornerRadius = appliedCornerRadius / scale;
-    const roundedPath = appliedCornerRadius > 0 && outerCornerPaths.has(element)
-      ? adjustPathCornerRadius(sourcePath, sourceCornerRadius)
-      : sourcePath;
+    const roundedPath = appliedCornerRadius <= 0
+      ? sourcePath
+      : icon.kind === 'filled'
+        ? element.getAttribute('data-corner-adjustable') === 'outer'
+          ? roundFilledExterior(
+            sourcePath, sourceCornerRadius,
+            Number(element.getAttribute('data-corner-max')) || sourceCornerRadius,
+            element.getAttribute('data-corner-subpaths') ?? '0',
+            element.getAttribute('data-corner-progressive') === 'true', appliedCornerRadius / 6,
+            element.getAttribute('data-corner-points') ?? undefined,
+            element.getAttribute('data-corner-subpath-maxima') ?? undefined
+          )
+          : sourcePath
+        : outerCornerPaths.has(element)
+          ? adjustPathCornerRadius(sourcePath, sourceCornerRadius)
+          : sourcePath;
     element.setAttribute('d', transformMasterGoPath(roundedPath, matrix));
   });
 
@@ -702,8 +793,21 @@ const serializeConfiguredIcon = (
     element.querySelectorAll('[stroke]').forEach((child) => child.setAttribute('stroke', secondaryColor));
   });
 
-  svg.querySelectorAll('[data-corner-fixed]').forEach((element) => {
+  if (icon.kind === 'filled') {
+    svg.querySelectorAll('[fill]').forEach((element) => {
+      const fill = element.getAttribute('fill');
+      if (fill && fill !== 'none' && fill !== 'transparent') element.setAttribute('fill', primaryColor);
+    });
+  }
+
+  svg.querySelectorAll('[data-corner-fixed], [data-corner-adjustable], [data-corner-max], [data-corner-subpaths], [data-corner-progressive], [data-corner-points], [data-corner-subpath-maxima]').forEach((element) => {
     element.removeAttribute('data-corner-fixed');
+    element.removeAttribute('data-corner-adjustable');
+    element.removeAttribute('data-corner-max');
+    element.removeAttribute('data-corner-subpaths');
+    element.removeAttribute('data-corner-progressive');
+    element.removeAttribute('data-corner-points');
+    element.removeAttribute('data-corner-subpath-maxima');
   });
 
   return new XMLSerializer().serializeToString(svg);
@@ -713,6 +817,7 @@ export default function TDesignSmartPage() {
   const [toast, setToast] = useState('');
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<ActiveCategory>('用户');
+  const [iconType, setIconType] = useState<'outline' | 'filled'>('outline');
   const [generatedIcons, setGeneratedIcons] = useState<GeneratedTDesignIcon[]>(() => {
     const storedIcons = readGeneratedIcons();
     if (!import.meta.env.DEV) return storedIcons;
@@ -826,17 +931,21 @@ export default function TDesignSmartPage() {
   }, [isGeneratorOpen]);
 
   const visibleCategories = useMemo<ActiveCategory[]>(
-    () => generatedIcons.length ? [...categories, generatedCategory] : categories,
-    [generatedIcons.length]
+    () => iconType === 'filled'
+      ? categories.filter((category) => filledCategories[category]?.length)
+      : generatedIcons.length ? [...categories, generatedCategory] : categories,
+    [generatedIcons.length, iconType]
   );
-  const totalIconCount = importedIconCount + generatedIcons.length;
+  const totalIconCount = iconType === 'filled' ? filledIconCount : importedIconCount + generatedIcons.length;
   const isGlobalSearch = search.trim().length > 0;
 
   const filteredIcons = useMemo(() => {
     const query = search.trim().toLowerCase();
     const categoriesToShow = query ? visibleCategories : [activeCategory];
     return categoriesToShow.flatMap((category) => {
-      const icons = category === generatedCategory ? generatedIcons : importedCategories[category];
+      const icons: readonly TDesignIcon[] = iconType === 'filled'
+        ? filledCategories[category as ImportedCategory] ?? []
+        : category === generatedCategory ? generatedIcons : importedCategories[category];
       return icons
         .filter((icon) => !query
           || icon.name.toLowerCase().includes(query)
@@ -844,7 +953,7 @@ export default function TDesignSmartPage() {
           || icon.keywords.some((keyword) => keyword.toLowerCase().includes(query)))
         .map((icon) => ({ category, icon }));
     });
-  }, [activeCategory, generatedIcons, search, visibleCategories]);
+  }, [activeCategory, generatedIcons, iconType, search, visibleCategories]);
 
   const processReferenceImage = (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -985,7 +1094,7 @@ export default function TDesignSmartPage() {
             image_url: { url: `data:${referenceImageMimeType};base64,${referenceImageBase64}` }
           });
         }
-        const response = await fetch(useLocalModel ? '/local-model/v1/chat/completions' : '/api/generate-icon', {
+        const response = await fetchGeneration(useLocalModel ? '/local-model/v1/chat/completions' : '/api/generate-icon', {
           method: 'POST',
           signal: controller.signal,
           headers: { 'Content-Type': 'application/json' },
@@ -1042,7 +1151,7 @@ export default function TDesignSmartPage() {
           ? 'If the reference parts are intentionally attached, put the connected paths together in stroke1. Otherwise preserve the outer silhouette and uniformly shrink or reposition only the separate inner detail until there is enough visible space. Keep its direction and recognizable shape.'
           : '';
         const correctionPrompt = `${prompt}\n\nPREVIOUS SVG (revise its geometry, do not return it unchanged):\n${generatedText}\n\nVALIDATION FAILURE: ${validation.reason}. Fix this specific measurement by moving or uniformly scaling the relevant geometry within the 32×32 artboard. ${spacingCorrection} Do not fix a spacing error by deleting a stroke or changing an opening. ${referenceImageBase64 ? 'Recheck the attached icon stroke by stroke: preserve every visible endpoint, disconnected segment, junction, gap, direction, and internal mark. Ignore any caption outside the icon.' : 'Keep the chosen semantic metaphor recognizable.'} Straighten only rounded corners of actual adjustable rectangular edges. Preserve structural diagonals such as a sloped lid, roof, or perspective face. The page applies the requested corner radius later.`;
-        const retryResponse = await fetch(useLocalModel ? '/local-model/v1/chat/completions' : '/api/generate-icon', {
+        const retryResponse = await fetchGeneration(useLocalModel ? '/local-model/v1/chat/completions' : '/api/generate-icon', {
           method: 'POST',
           signal: controller.signal,
           headers: { 'Content-Type': 'application/json' },
@@ -1229,6 +1338,8 @@ export default function TDesignSmartPage() {
               aria-expanded={isGeneratorOpen}
               aria-haspopup="dialog"
               aria-controls="td-smart-generator-dialog"
+              disabled={iconType === 'filled'}
+              title={iconType === 'filled' ? '当前仅支持生成描边图标' : undefined}
               onClick={() => {
                 setGeneratorError('');
                 setIsGeneratorOpen(true);
@@ -1411,7 +1522,7 @@ export default function TDesignSmartPage() {
             )}
           </div>
           {filteredIcons.length ? (
-            <div className="td-smart-grid" aria-label={isGlobalSearch ? '全部分类搜索结果' : `${activeCategory}描边图标`}>
+            <div className="td-smart-grid" aria-label={isGlobalSearch ? '全部分类搜索结果' : `${activeCategory}${iconType === 'filled' ? '面性' : '描边'}图标`}>
               {filteredIcons.map(({ category, icon }) => {
                 const selectionKey = iconSelectionKey(category, icon);
                 const isSelected = selectedIcons.some((item) => item.key === selectionKey);
@@ -1512,18 +1623,24 @@ export default function TDesignSmartPage() {
 
           <section>
             <h2>线条粗细</h2>
-            <input
-              type="range"
-              min="0.5"
-              max="2.5"
-              step="0.5"
-              value={strokeWidth}
-              onChange={(event) => setStrokeWidth(Number(event.target.value))}
-              aria-label="线条粗细"
-            />
-            <div className="td-smart-range-marks" aria-hidden="true">
-              {[0.5, 1, 1.5, 2, 2.5].map((value) => <span key={value}>{value}</span>)}
-            </div>
+            {iconType === 'filled' ? (
+              <p className="td-smart-fixed-stroke-width">2</p>
+            ) : (
+              <>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="2.5"
+                  step="0.5"
+                  value={strokeWidth}
+                  onChange={(event) => setStrokeWidth(Number(event.target.value))}
+                  aria-label="线条粗细"
+                />
+                <div className="td-smart-range-marks" aria-hidden="true">
+                  {[0.5, 1, 1.5, 2, 2.5].map((value) => <span key={value}>{value}</span>)}
+                </div>
+              </>
+            )}
           </section>
 
           <section>
@@ -1546,28 +1663,50 @@ export default function TDesignSmartPage() {
           </section>
 
           <section>
-            <h2>图标颜色</h2>
+            <h2>图标类型</h2>
+            <div className="td-smart-segmented">
+              <button type="button" className={iconType === 'outline' ? 'is-selected' : ''} aria-pressed={iconType === 'outline'} onClick={() => {
+                setIconType('outline');
+                setActiveCategory('智能');
+                setSearch('');
+                setSelectedIcons([]);
+                setIsBatchMode(false);
+                setOpenDownloadMenu(null);
+              }}>描边</button>
+              <button type="button" className={iconType === 'filled' ? 'is-selected' : ''} aria-pressed={iconType === 'filled'} onClick={() => {
+                setIconType('filled');
+                setActiveCategory('智能');
+                setSearch('');
+                setSelectedIcons([]);
+                setIsBatchMode(false);
+                setOpenDownloadMenu(null);
+              }}>面性</button>
+            </div>
+          </section>
+
+          {iconType === 'outline' && <section>
+            <h2>颜色模式</h2>
             <div className="td-smart-segmented">
               <button type="button" className={colorType === 'single' ? 'is-selected' : ''} aria-pressed={colorType === 'single'} onClick={() => setColorType('single')}>单色</button>
               <button type="button" className={colorType === 'double' ? 'is-selected' : ''} aria-pressed={colorType === 'double'} onClick={() => setColorType('double')}>双色</button>
             </div>
-          </section>
+          </section>}
 
-          <section className={`td-smart-color-grid ${colorType === 'double' ? 'is-double' : ''}`}>
+          <section className={`td-smart-color-grid ${iconType === 'outline' && colorType === 'double' ? 'is-double' : ''}`}>
             <label className="td-smart-color-section">
-              <span className="td-smart-color-label">线条颜色1</span>
+              <span className="td-smart-color-label">{iconType === 'filled' ? '填充颜色' : '线条颜色1'}</span>
               <span className="td-smart-color-input">
                 <input
                   type="color"
                   value={primaryColor === 'currentColor' ? '#2a2a2a' : primaryColor}
                   onChange={(event) => setPrimaryColor(event.target.value)}
-                  aria-label="线条颜色1"
+                  aria-label={iconType === 'filled' ? '填充颜色' : '线条颜色1'}
                 />
                 <output>{primaryColor === 'currentColor' ? '当前颜色' : primaryColor}</output>
               </span>
             </label>
 
-            {colorType === 'double' && (
+            {iconType === 'outline' && colorType === 'double' && (
               <label className="td-smart-color-section">
                 <span className="td-smart-color-label">线条颜色2</span>
                 <span className="td-smart-color-input">

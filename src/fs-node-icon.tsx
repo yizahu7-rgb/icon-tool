@@ -203,7 +203,7 @@ const simplifyPolyline = (sourcePoints: readonly Point[], closed: boolean) => {
   });
 };
 
-const roundedPolyline = (sourcePoints: readonly Point[], radius: number, closed: boolean) => {
+const roundedPolyline = (sourcePoints: readonly Point[], radius: number, closed: boolean, selected?: ReadonlySet<string>) => {
   const points = simplifyPolyline(sourcePoints, closed);
   if (points.length < 2) return '';
   if (radius <= 0) {
@@ -212,6 +212,9 @@ const roundedPolyline = (sourcePoints: readonly Point[], radius: number, closed:
 
   const getCorner = (itemIndex: number) => {
     const current = points[itemIndex];
+    if (selected && !selected.has(current.join(','))) {
+      return { start: current, end: current, radius: 0, sweep: 0 };
+    }
     const previous = points[(itemIndex - 1 + points.length) % points.length];
     const next = points[(itemIndex + 1) % points.length];
     const previousUnit = unit(current, previous) ?? point(0, 0);
@@ -235,7 +238,7 @@ const roundedPolyline = (sourcePoints: readonly Point[], radius: number, closed:
     for (let itemIndex = 1; itemIndex < points.length - 1; itemIndex += 1) {
       const corner = getCorner(itemIndex);
       output += ` L${format(corner.start[0])} ${format(corner.start[1])}`;
-      output += ` A${format(corner.radius)} ${format(corner.radius)} 0 0 ${corner.sweep} ${format(corner.end[0])} ${format(corner.end[1])}`;
+      if (corner.radius) output += ` A${format(corner.radius)} ${format(corner.radius)} 0 0 ${corner.sweep} ${format(corner.end[0])} ${format(corner.end[1])}`;
     }
     const last = points[points.length - 1];
     return `${output} L${format(last[0])} ${format(last[1])}`;
@@ -246,13 +249,15 @@ const roundedPolyline = (sourcePoints: readonly Point[], radius: number, closed:
   for (let itemIndex = 1; itemIndex < corners.length; itemIndex += 1) {
     const corner = corners[itemIndex];
     output += ` L${format(corner.start[0])} ${format(corner.start[1])}`;
-    output += ` A${format(corner.radius)} ${format(corner.radius)} 0 0 ${corner.sweep} ${format(corner.end[0])} ${format(corner.end[1])}`;
+    if (corner.radius) output += ` A${format(corner.radius)} ${format(corner.radius)} 0 0 ${corner.sweep} ${format(corner.end[0])} ${format(corner.end[1])}`;
   }
   const first = corners[0];
-  return `${output} L${format(first.start[0])} ${format(first.start[1])} A${format(first.radius)} ${format(first.radius)} 0 0 ${first.sweep} ${format(first.end[0])} ${format(first.end[1])} Z`;
+  return first.radius
+    ? `${output} L${format(first.start[0])} ${format(first.start[1])} A${format(first.radius)} ${format(first.radius)} 0 0 ${first.sweep} ${format(first.end[0])} ${format(first.end[1])} Z`
+    : `${output} Z`;
 };
 
-const transformParsedPath = (input: PathCommand[], radius: number) => {
+const transformParsedPath = (input: PathCommand[], radius: number, selected?: ReadonlySet<string>) => {
   const commands = input.map((command) => ({ ...command })) as PathCommand[];
   const subpaths: PathCommand[][] = [];
   let subpath: PathCommand[] = [];
@@ -290,12 +295,13 @@ const transformParsedPath = (input: PathCommand[], radius: number) => {
       // Tiny closed subpaths are semantic dots, indicators, or punctuation.
       // They must keep their source geometry even when they share stroke1 with
       // an adjustable outer silhouette.
-      return roundedPolyline(points, isProtectedPointDetail ? 0 : radius, closed);
+      return roundedPolyline(points, isProtectedPointDetail ? 0 : radius, closed, selected);
     }
 
     const overrides = new Map<number, { start: Point; end: Point; radius: number; sweep: number } | null>();
-    const lineCornerOverrides = new Map<number, { start: Point; end: Point; radius: number; sweep: number }>();
+    const lineCornerOverrides = new Map<number, { start: Point; end: Point; radius: number; sweep: number; explicitClose?: boolean }>();
     for (let itemIndex = 0; itemIndex < drawable.length; itemIndex += 1) {
+      if (selected) break; // Explicit vertices leave existing curves intact.
       const curve = drawable[itemIndex];
       const previous = itemIndex > 0 ? drawable[itemIndex - 1] : closed ? drawable[drawable.length - 1] : null;
       const next = drawable[itemIndex + 1] ?? null;
@@ -366,6 +372,7 @@ const transformParsedPath = (input: PathCommand[], radius: number) => {
         if (current.type !== 'L' || !next || !['L', 'Z'].includes(next.type)) continue;
 
         const corner = current.end;
+        if (selected && !selected.has(corner.join(','))) continue;
         const nextPoint = next.type === 'L' ? next.end : move.end;
         const incoming = unit(current.start, corner);
         const outgoing = unit(corner, nextPoint);
@@ -395,25 +402,30 @@ const transformParsedPath = (input: PathCommand[], radius: number) => {
         const closingLine = drawable[closingLineIndex];
         if (closingLine?.type === 'L') {
           const corner = move.end;
-          const incoming = unit(closingLine.end, corner);
+          // Some filled SVGs repeat the M point with an explicit L before Z.
+          // In that case the final Z has zero length, so use that last L as
+          // the incoming edge and trim it instead of skipping the corner.
+          const explicitClose = Math.hypot(closingLine.end[0] - corner[0], closingLine.end[1] - corner[1]) < 0.0001;
+          const incomingStart = explicitClose ? closingLine.start : closingLine.end;
+          const incoming = unit(incomingStart, corner);
           const outgoing = unit(corner, drawable[0].end);
-          if (incoming && outgoing) {
+          if (incoming && outgoing && (!selected || selected.has(corner.join(',')))) {
             const previousDirection = point(-incoming[0], -incoming[1]);
             const dot = Math.max(-0.999999, Math.min(0.999999, previousDirection[0] * outgoing[0] + previousDirection[1] * outgoing[1]));
             const angle = Math.acos(dot);
             const tangentFactor = Math.tan(angle / 2);
             const cross = incoming[0] * outgoing[1] - incoming[1] * outgoing[0];
             if (Math.abs(cross) >= 0.0001 && tangentFactor >= 0.0001) {
-              const previousLength = Math.hypot(corner[0] - closingLine.end[0], corner[1] - closingLine.end[1]);
+              const previousLength = Math.hypot(corner[0] - incomingStart[0], corner[1] - incomingStart[1]);
               const nextLength = Math.hypot(drawable[0].end[0] - corner[0], drawable[0].end[1] - corner[1]);
               const tangent = Math.min(radius / tangentFactor, previousLength * 0.45, nextLength * 0.45);
               if (tangent >= 0.0001) {
                 const effectiveRadius = tangent * tangentFactor;
                 const start = point(corner[0] - incoming[0] * tangent, corner[1] - incoming[1] * tangent);
                 const end = point(corner[0] + outgoing[0] * tangent, corner[1] + outgoing[1] * tangent);
-                closingLine.end = start;
+                if (explicitClose) closingLine.end = start;
                 move.end = end;
-                lineCornerOverrides.set(drawable.length - 1, { start, end, radius: effectiveRadius, sweep: cross > 0 ? 1 : 0 });
+                lineCornerOverrides.set(drawable.length - 1, { start, end, radius: effectiveRadius, sweep: cross > 0 ? 1 : 0, explicitClose });
               }
             }
           }
@@ -438,7 +450,7 @@ const transformParsedPath = (input: PathCommand[], radius: number) => {
       if (command.type === 'Q') output += ` Q${format(command.control[0])} ${format(command.control[1])} ${format(command.end[0])} ${format(command.end[1])}`;
       if (command.type === 'Z') {
         const closingCorner = lineCornerOverrides.get(itemIndex);
-        if (closingCorner) output += ` L${format(closingCorner.start[0])} ${format(closingCorner.start[1])} A${format(closingCorner.radius)} ${format(closingCorner.radius)} 0 0 ${closingCorner.sweep} ${format(closingCorner.end[0])} ${format(closingCorner.end[1])}`;
+        if (closingCorner) output += `${closingCorner.explicitClose ? '' : ` L${format(closingCorner.start[0])} ${format(closingCorner.start[1])}`} A${format(closingCorner.radius)} ${format(closingCorner.radius)} 0 0 ${closingCorner.sweep} ${format(closingCorner.end[0])} ${format(closingCorner.end[1])}`;
         output += ' Z';
       }
     });
@@ -446,19 +458,20 @@ const transformParsedPath = (input: PathCommand[], radius: number) => {
   }).join(' ');
 };
 
-const transformPath = (value: string, radius: number) => {
-  const cacheKey = `${radius}|${value}`;
+const transformPath = (value: string, radius: number, cornerPoints?: string) => {
+  const cacheKey = `${radius}|${cornerPoints ?? ''}|${value}`;
   const cached = pathCache.get(cacheKey);
   if (cached) return cached;
   const parsed = parseAdjustablePath(value);
-  const output = parsed ? transformParsedPath(parsed, radius) : value;
+  const selected = cornerPoints ? new Set(cornerPoints.split(' ')) : undefined;
+  const output = parsed ? transformParsedPath(parsed, radius, selected) : value;
   pathCache.set(cacheKey, output);
   return output;
 };
 
 export const toMasterGoEditablePath = (value: string) => transformPath(value, 0);
-export const adjustPathCornerRadius = (value: string, radius: number) =>
-  transformPath(value, Math.max(0, radius));
+export const adjustPathCornerRadius = (value: string, radius: number, cornerPoints?: string) =>
+  transformPath(value, Math.max(0, radius), cornerPoints);
 
 /** Restores a rounded or beveled rectangular outer subpath to a sharp master. */
 export const straightenBeveledRectanglePath = (

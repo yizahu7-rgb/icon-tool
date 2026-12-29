@@ -9,6 +9,7 @@
     "test:reference-generation": "node tests/reference-generation-regression.mjs",
     "test:iconfont-export": "node tests/iconfont-export-regression.mjs",
     "test:iconfont-archive": "node tests/iconfont-archive-regression.mjs",
+    "test:filled-corners": "node tests/filled-corner-regression.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

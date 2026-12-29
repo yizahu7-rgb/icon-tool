@@ -119,6 +119,11 @@ textarea {
   border-color: #0045b8;
 }
 
+.td-smart-generate-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .td-smart-generate-trigger:focus-visible,
 .td-smart-generator button:focus-visible,
 .td-smart-image-drop:focus-visible {
@@ -891,6 +896,13 @@ textarea {
   margin: 22px 0 0;
   accent-color: var(--td-blue);
   cursor: pointer;
+}
+
+.td-smart-fixed-stroke-width {
+  margin: 8px 0 0;
+  color: #666;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .td-smart-range-marks {

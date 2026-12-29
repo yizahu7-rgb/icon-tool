@@ -6,12 +6,19 @@
 
 - v1.0：Git 标签 `v1.0.0`，提交 `920aca8`。
 - v2 开发分支：`codex/tdesign-v2`。
-- v2 尚未发布线上；每个分类都必须完成本地预览并由用户确认后，才进入下一阶段。
+- 现有描边工具已发布；新增面性分类须先完成本地预览并由用户确认，再进入下一类。
+- 面性图标按当前工具的分类逐批导入；首批「智能」完成本地检查后等待用户确认，再开始下一类。
+- 根据首批反馈补齐「智能阅读、智能编辑一、智能编辑二、智能终端二」的圆角控制：编辑图标的笔身从复合路径中单独标记，书页左上角改为可调尖角母版；终端保留外框可调、星标和孔洞固定。浏览器逐枚比较圆角 `0/3/6`，并核对复制 SVG 与预览使用同一圆角路径。
+- 用户指出指定角位仍未响应：终端二的顶部横向矩形是独立的第二条路径，现已补为可调外轮廓；两支笔的右端在 `Z` 前用 `L` 显式返回起点，旧算法把闭合边当零长度跳过，现按真实入射边生成右端圆角。新增定向回归检查，浏览器在圆角 `3` 时确认终端上下两条外轮廓均变化、两支笔右端生成弧线，星标与孔洞不变。
 
 ## 当前阶段
 
 | 状态 | 样式 / 分类 | 数量 | 图标 |
 | --- | --- | ---: | --- |
+| 用户已确认 | 面性 / 智能 | 21 | ai-1-filled、ai-article-filled、ai-book-open-filled、ai-chart-bar-filled、ai-coordinate-system-filled、ai-edit-1-filled、ai-edit-filled、ai-education-filled、ai-git-branch-filled、ai-image-1-filled、ai-image-filled、ai-layout-filled、ai-music-filled、ai-search-filled、ai-terminal-1-filled、ai-terminal-filled、ai-tool-filled、ai-video-filled、robot-1-filled、robot-2-filled、robot-filled |
+| 用户已确认 | 面性 / 行动 | 133 | 腾讯官方 `manifest.filled.Action` 中与现有描边项对应的全部图标；源文件见 `src/tdesign-action-filled-icons.ts` |
+| 用户已确认 | 面性 / 警报 | 15 | check-circle-filled、close-circle-filled、close-octagon-filled、delete-time-filled、error-circle-filled、error-triangle-filled、help-circle-filled、info-circle-filled、minus-circle-filled、notification-add-filled、notification-error-filled、notification-filled、shield-error-filled、time-filled、no-result-filled |
+| 当前批待用户确认 | 面性 / 箭头 | 22 | arrow-down-circle-filled、arrow-down-rectangle-filled、arrow-left-circle-filled、arrow-left-down-circle-filled、arrow-left-right-circle-filled、arrow-left-up-circle-filled、arrow-right-circle-filled、arrow-right-down-circle-filled、arrow-right-up-circle-filled、arrow-triangle-down-filled、arrow-triangle-up-filled、arrow-up-circle-filled、arrow-up-down-circle-filled、backtop-rectangle-filled、chevron-down-circle-filled、chevron-down-rectangle-filled、chevron-left-circle-filled、chevron-left-rectangle-filled、chevron-right-circle-filled、chevron-right-rectangle-filled、chevron-up-circle-filled、chevron-up-rectangle-filled |
 | 用户已确认 | 描边 / 智能 | 25 | ai、ai-1、ai-article、ai-book-open、ai-chart-bar、ai-coordinate-system、ai-cut、ai-edit、ai-edit-1、ai-education、ai-git-branch、ai-image、ai-image-1、ai-layout、ai-music、ai-screenshot、ai-search、ai-terminal、ai-terminal-1、ai-textformat-italic、ai-tool、ai-video、robot、robot-1、robot-2 |
 | 用户已确认 | 描边 / 行动 | 164 | ability-open、accessibility、add、address-book、alarm、alarm-add、alarm-off、analytics、anchor、api、article、assignment、assignment-checked、assignment-code、assignment-error、assignment-user、backup、barcode、book、bookmark、bookmark-add、bookmark-checked、bookmark-double、bookmark-minus、browse、browse-gallery、browse-off、bug-report、calendar-1、calendar-2、calendar-3、calendar-edit、calendar-event、cardmembership、cart、cart-add、chart、chart-add、chat-bubble-help、check、check-double、close、close-rectangle、collection-1、color-invert、contribute、copyright、correct、creditcard、creditcard-add、creditcard-off、currency-exchange、dashboard-1、delete、delete-1、edit、edit-off、explore、explore-off、export、extension、extension-off、fact-check、file-attachment、file-restore、fingerprint、flag、flag-1、flag-2、flag-3、flight-landing、flight-takeoff、flip-to-back、flip-to-front、gift、grid-add、grid-view、heart、help-rectangle、high-level、history、history-setting、home、https、import、install-desktop、install-mobile、institution、institution-checked、internet、jump、jump-double、jump-off、key、leaderboard、lightbulb、lightbulb-circle、lighting-circle、location-1、lock-checked、lock-off、lock-on、lock-time、mark-as-unread、mobile-blocked、mobile-list、mobile-shortcut、mode-embedding、module、money、move、notification-circle、outbox、page-included、pending、percent、poweroff、print、radar、refresh、remove、rocket、saving-pot、search、search-error、secured、send、send-1、send-cancel、sensors、sensors-off、server、setting、setting-1、shop、star-1、star、sticky-note、store、support、task-add-1、task-checked-1、terminal-rectangle-1、theaters、thumb-down、thumb-up、tools、tools-circle、translate、translate-1、trending-down、trending-up、vehicle、verified、view-agenda、view-in-ar、wallet、wealth、wealth-1、work、work-history、work-off、zoom-in、zoom-out |
 | 用户已确认 | 描边 / 警报 | 15 | check-circle、close-circle、close-octagon、delete-time、error-circle、error-triangle、help-circle、info-circle、minus-circle、no-result、notification、notification-add、notification-error、shield-error、time |
@@ -61,7 +68,7 @@
 - 不套用 v1 的单 `<path>`、32×32 Keyline、MasterGo 中心线或 Iconfont 轮廓导出规则。
 - 默认 `/` 显示 v2 页面；v1 工作台及其源文件已移除。
 - 点击图标复制独立 SVG；未导入内容不伪造图标数据。
-- 左侧只显示已经导入且有内容的「智能」「行动」「警报」「箭头」「图表」「沟通」「组件」「设计」「开发」「设备」「文档」「文件」「图片」「地图」「媒体」「系统」「用户」17 个分类；未导入的空分类全部隐藏。当前只有描边内容，因此样式切换控件整体移除，分类列表直接从侧栏顶部开始。当前默认打开本次合并验收的最后一个「用户」。
+- 左侧只显示当前类型下已经导入且有内容的分类。描边保留现有分类；面性首批仅显示「智能」。右侧「图标类型」可在描边与面性之间切换；描边保留单色/双色及线宽设置，面性使用填充颜色和可调外轮廓圆角。
 
 ## 验证记录
 
@@ -150,4 +157,26 @@
 
 ## 下一步
 
-用户输入“继续”，按当前阶段上下文确认「图片 / 地图 / 媒体 / 系统 / 用户」五个分类；完成本次全库搜索与导出修改的检查后提交推送。
+用户已确认「面性 / 智能」21 枚、「面性 / 行动」133 枚和修正后的「面性 / 警报」15 枚。按工具现有分类顺序，第四批「面性 / 箭头」从腾讯官方 `manifest.filled.Arrows` 导入 22 枚，全部有现有描边同名项，没有额外补造；保留官方 `0 0 24 24` 画板与独立面性路径。当前面性总数为 191 枚。
+
+警报分类中，关闭八边形、删除时间、错误三角形、三枚通知、盾牌错误与无结果共 8 枚的可调外角已逐路径标记，并设置随圆角 `0–6` 渐进变化的局部上限；7 枚圆形主体及各图标的内部符号、孔洞、铃舌和固有曲线保持原状。页面比较 `0/3/6` 时，8 枚仅指定外路径变化；复制「关闭八边形」SVG 为 `32×32`、包含圆角弧线且无内部标记，Iconfont SVG 下载成功。
+
+用户复核指出「错误三角形、盾牌错误、无结果」在实际卡片尺寸下仍像没有变化：三者虽然通过“路径是否变化”的检查，但原来的 `1.5` 源单位上限只产生约 `2px` 的最大可见圆角。现将三者的局部上限调到 `4.5` 源单位，在 `32px` 输出时最大约为 `6px`，并新增中档与最大档的实际圆弧半径检查。`48px` 页面预览确认三角形三角、盾牌顶部三角和盒子外角有明显变化，内部感叹号与盒内孔洞保持固定。
+
+箭头分类的 14 枚圆形外壳及其内部箭头固定为官方几何；6 枚矩形图标与 2 枚独立箭头主体的外轮廓可随圆角 `0/3/6` 逐档调整。局部上限保护箭头尖和凹角；页面在 `32px` 与 `48px` 下比较外形，圆形图标路径不变，其余 8 枚仅外轮廓变化。`npm run test:filled-corners`、`npm run test:iconfont-export`（1131 枚）、`npm run build` 与 `git diff --check` 已通过。
+
+第五批「面性 / 图表」包含 31 枚官方图标，修正活动趋势、绘图工具图表和仪表板折线图后，共 22 枚的外轮廓支持圆角。
+
+第六批「面性 / 沟通」已导入 22 枚腾讯官方 `manifest.filled.Communication` 图标，均有现有描边同名项，保留官方顺序和 `0 0 24 24` 画板。19 枚开放指定外角，内部符号与固有曲线保留。
+
+第七批「面性 / 组件」已导入 35 枚腾讯官方 `manifest.filled.Component` 图标，均有描边同名项，保留官方顺序与画板。32 枚开放指定外角，步骤条和开关保留固有曲线。卡片的中间主体和两侧外框随滑杆变化，两侧镂空保留。
+
+第八批「面性 / 设计」已导入 31 枚腾讯官方 `manifest.filled.Design` 图标，均有描边同名项，保留官方顺序与 `0 0 24 24` 画板。28 枚开放指定外角；对比度、聚焦与调色板一保留原始曲线。
+
+第九批「面性 / 开发」已导入 19 枚腾讯官方 `manifest.filled.Development` 图标，均有描边同名项，保留官方顺序与 `0 0 24 24` 画板。8 枚开放指定外角，终端窗口的顶部与主体分别控制圆角。
+
+第十批「面性 / 设备」已导入 62 枚腾讯官方 `manifest.filled.Device` 图标，均有描边同名项，保留官方顺序和源画板。47 枚开放指定外角，镜头、按键、指示点和无线信号弧线等细节保留。电池、低电量与电池充电使用同一组外壳和触点圆角半径。
+
+第十一批「面性 / 文档」已导入 27 枚腾讯官方 `manifest.filled.Document` 图标，均有描边同名项，保留官方顺序和源画板。25 枚开放指定外角，文字、孔洞和文档状态标记保留原有几何。
+
+第十二批「面性 / 文件」已导入 88 枚腾讯官方 `manifest.filled.File` 图标，均有描边同名项，保留官方顺序和源画板。86 枚开放指定外角，文件格式标记、孔洞和附加状态符号保留原形，两个音符保留官方几何。面性合计 506 枚。下一组为「图片」。
